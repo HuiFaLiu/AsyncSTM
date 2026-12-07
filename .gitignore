@@ -1,0 +1,34 @@
+# Local research notes, docs, and logs (do not push to GitHub)
+*.md
+docs/
+doc/
+*.log
+logs/
+Code_Generated_Image.png
+
+# Python & environment
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# Experiment outputs & model weights
+outputs/
+results/
+checkpoints/
+wandb/
+*.pt
+*.pth
+*.bin
+*.safetensors
+
+# OS & editor
+.DS_Store
+.vscode/
+.idea/
+.env
