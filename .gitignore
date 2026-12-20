@@ -4,6 +4,7 @@ docs/
 doc/
 *.log
 logs/
+*.zip
 Code_Generated_Image.png
 
 # Python & environment
