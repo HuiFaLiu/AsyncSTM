@@ -33,3 +33,8 @@ wandb/
 .vscode/
 .idea/
 .env
+
+# Only the following repository-level collaboration documents are shared.
+!/AGENTS.md
+!/STATUS.md
+!/README.md
