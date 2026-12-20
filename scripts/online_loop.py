@@ -14,7 +14,7 @@ from async_stm.client import action_stm as stm
 from async_stm.sim import engine, schedule, server, store
 
 
-def shared_manifest(plan, seed):
+def shared_manifest(plan, seed, supervision="full_vocab"):
     files = [Path(m.__file__) for m in (online, constrained, stm, engine, schedule, server, store)]
     model_path = Path(os.environ["QWEN_DIR"])
     files += [Path(__file__), Path("scripts/probe.py"), online.CONFIG,
@@ -27,7 +27,8 @@ def shared_manifest(plan, seed):
                 hash_seed=os.environ["PYTHONHASHSEED"],
                 cublas=os.environ.get("CUBLAS_WORKSPACE_CONFIG"),
                 files={str(p.resolve()): schedule.digest(p) for p in files},
-                dtype="bf16+fp32", prompt="constrained", max_steps=50, seed_rule="sha256",
+                dtype="bf16+fp32", prompt="constrained", supervision=supervision,
+                max_steps=50, seed_rule="sha256",
                 lr=.0015, epochs=2, rank=16, iterations=3, eta=.5, batch_size=1)
 
 
@@ -48,13 +49,13 @@ def inputs(plan):
     return rows, games, profiles, meta["seed"]
 
 
-def train_packet(model, heads, record, seed, method):
-    if method == "frozen" or not stm.chunks(record):
+def train_packet(model, heads, record, seed, method, supervision="full_vocab", tok=None):
+    if method == "frozen" or not stm.chunks(record, supervision=supervision, tok=tok):
         why = "frozen" if method == "frozen" else ("empty_mask" if record["success"] else "failed")
-        return None, dict(reason=why, train_ms=0., pack_ms=0.)
+        return None, dict(reason=why, train_ms=0., pack_ms=0., supervision=supervision)
     torch.cuda.synchronize()
     start = time.perf_counter()
-    delta, stats = stm.update(model, heads, record)
+    delta, stats = stm.update(model, heads, record, supervision=supervision, tok=tok)
     stats.update(train_ms=elapsed(start), pack_ms=0.)
     if delta is None:
         return None, stats
@@ -68,8 +69,11 @@ def train_packet(model, heads, record, seed, method):
 
 
 def run(folder, model, tok, heads, args, method, clock, base_params, initial):
+    supervision = getattr(args, "supervision", "full_vocab")
     rows, games, profiles, seed = inputs(args.plan)
-    manifest = dict(shared_manifest(args.plan, seed), method=method, clock=clock, base_hash=initial)
+    base_manifest = shared_manifest(args.plan, seed, supervision)
+    manifest = dict(base_manifest, method=method, clock=clock, base_hash=initial,
+                    supervision=supervision)
     store.verify(folder/"run_manifest.json", manifest)
     if (folder/"complete.json").exists():
         print("already complete", folder)
@@ -91,7 +95,8 @@ def run(folder, model, tok, heads, args, method, clock, base_params, initial):
         steps = record["steps"]
         if any(tok.decode(s["action_ids"]) != s["raw"] for s in steps if s["action_ids"]):
             raise ValueError("action round trip failure")
-        packet, stats = train_packet(model, heads, record, seed, method)
+        packet, stats = train_packet(model, heads, record, seed, method,
+                                     supervision=supervision, tok=tok)
         if any(p.requires_grad or p.grad is not None for p in model.parameters()):
             raise RuntimeError("residual leaked")
         profile = profiles[job.agent]
@@ -139,7 +144,8 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--plan", type=Path, default=Path("outputs/dec20/clock"))
     p.add_argument("--root", type=Path, default=Path("outputs/dec20"))
-    p.add_argument("runs", nargs="+", help="e.g. F-add D-stale")
+    p.add_argument("--supervision", choices=stm.SUPERVISION_MODES, default="full_vocab")
+    p.add_argument("runs", nargs="+", help="e.g. F-add D-stale F-local")
     args = p.parse_args()
     inputs(args.plan)
     model, tok = online.load_model()
