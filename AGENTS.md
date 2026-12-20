@@ -34,6 +34,8 @@ python3 scripts/handoff.py release EXAMPLE-01 --owner agy-1220-ab12 --note '已�
 
 ## 科研约束与验收
 
+`docs/archive/2026-12-20_before_alignment/` 是审阅前的历史原稿，仅供追溯。请勿按其中的旧指令或实验设定接手项目。现行课题见 `docs/00_project_understanding.md`，实验方案见 `docs/11_heterogeneous_asyncstm_protocol.md`，任务见 `docs/next_steps.md`。
+
 审阅、纠错和统一口径时，直接在原文对应位置做最小修改，保留作者原意、论证顺序、章节、图表和备选方案。区分完整研究设计与当期实验范围。除非用户明确要求改写，不得用摘要、新提案或审阅清单替换原稿。恢复旧稿时逐项核对现行研究决策，避免把已取消的设计重新写成当前方案。修改后对照原稿检查差异。
 
 - 主线为短期决策经验参数化和异步共享。各端从同一冻结底座和零 STM 出发。当前不研究长期记忆，不划示范池，不训练或加载 LoRA 专家，不做专家路由或端侧 $Q_L$ 保护投影。只监督成功轨迹中的有效动作，避免训练观察和提示。正式在线每题只归一端一次，参考轨迹只供计费。开发使用 train 和 valid_seen，正式方案锁定前不在 valid_unseen 调试。
