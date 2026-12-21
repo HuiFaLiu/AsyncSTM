@@ -1,6 +1,6 @@
 # AsyncSTM 全局进度
 
-2026-12-21 北京时间 · 阶段为 `CLOCK-02` 新标定全量排程完成，启动 `RUN-01` 托管队列（待 GPU 3 空闲后自动预演并串行运行 `seed 0` Stage A） · 主分支 `codex/asyncstm-handoff`
+2026-12-21 北京时间 · 阶段为 `CLOCK-02` 新标定全量排程与流水线就绪，按用户要求暂停启动 `RUN-01`（无后台服务，待命） · 主分支 `codex/asyncstm-handoff`
 
 当前只研究短期决策经验的参数化与异步共享。各端从同一冻结底座和零 STM 出发，正式在线流使用全部 3,553 道训练题。
 
@@ -8,9 +8,9 @@
 
 | 顺序 | 工作 | 状态与进入下一步的条件 |
 |---|---|---|
-| REF-01 / REF-CHECK | 全部 3,553 题冻结参考与审计 | 已完成并通过审计（`exit=0`，12 项清单指纹吻合，`docs/active_runs.json` 已更新为当前队列） |
+| REF-01 / REF-CHECK | 全部 3,553 题冻结参考与审计 | 已完成并通过审计（`exit=0`，12 项清单指纹吻合） |
 | DEV-01 | 扩大验证方案与离线工具 | 已合入 `codex/asyncstm-handoff @ 9c76c22`（独立 `valid_seen` 48/128 题面板已锁定） |
 | CLOCK-01 / CAL-01 / CLOCK-02 | 全量排程与标定补齐 | 已重编 `outputs/dec21/train3553_seed0/clock`（44 行零外推表 + 支路速率 `7,736.79 / 24.07 tok/s`，`B=17,710,051 ms`，`T(1)/T(K)=93.95%`），`outputs/dec20/` 保留未动；54 项测试与 Ruff 通过 |
-| RUN-01 | 扩大五端在线实验 | 托管服务 `asyncstm-run01-seed0` 已就绪，待 GPU 3 空闲稳定后自动运行断点恢复预演，通过后串行执行 `F-frozen → F-local → F-add` 并逐阶段审计；实时状态查 `handoff.py`；`valid_unseen` 继续封存 |
+| RUN-01 | 扩大五端在线实验 | **已按用户要求暂停待命**（原等卡服务已停止，`docs/active_runs.json` 为空，零 GPU 计算发生）；待用户下令且确认空闲 GPU 后再启动预演与 `F-frozen → F-local → F-add`；`valid_unseen` 继续封存 |
 
 本页记录里程碑。实时状态用 `python3 scripts/handoff.py` 查询，操作与恢复详见服务器主工作树 `docs/next_steps.md`。离线副本不能确认 GPU 空闲或任务结束。
