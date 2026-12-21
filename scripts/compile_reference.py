@@ -2,8 +2,9 @@
 import argparse
 from pathlib import Path
 
-from holdout import check_calibration, estimate, features
 from audit_run import load_run
+from holdout import check_calibration, estimate, features
+
 from async_stm.benchmarks.alfworld.online import sample
 from async_stm.sim.schedule import compile_plan, digest, dump_csv, get_costs, read_csv
 from async_stm.sim.store import read, verify
@@ -46,7 +47,41 @@ def refit_rates(profiles, events):
     return result
 
 
-def build(root, seed):
+def load_calibration_csv(path):
+    """Load and validate an explicit update-time calibration CSV."""
+    rows = read_csv(path)
+    required = ("game", "replay_tokens", "targets", "blocks", "update_ms")
+    if not rows or any(any(k not in r for k in required) for r in rows):
+        raise ValueError(f"invalid calibration csv schema: {path}")
+    seen = set()
+    for r in rows:
+        g = r["game"]
+        if not g or g in seen:
+            raise ValueError(f"duplicate or empty calibration game: {g}")
+        seen.add(g)
+        vals = [float(r[k]) for k in required[1:]]
+        if any(v < 0 or v != v or v in (float("inf"), float("-inf")) for v in vals):
+            raise ValueError(f"invalid calibration numeric values for {g}")
+    return rows
+
+
+def explicit_rates(profiles, prefill_tps, decode_tps, label="measured_residual_branch"):
+    """Assign explicit fast-tier throughput and keep mid/slow tiers as 2x/4x assumptions."""
+    if min(prefill_tps, decode_tps) <= 0:
+        raise ValueError("throughput must be positive")
+    rates = dict(prefill_tps=float(prefill_tps), decode_tps=float(decode_tps))
+    result = []
+    for p in profiles:
+        multiplier = {"fast": 1, "mid": 2, "slow": 4}[p["tier"]]
+        origin = label if multiplier == 1 else f"assumed_from_{label}"
+        result.append(dict(p, origin=origin, **{k: v / multiplier for k, v in rates.items()}))
+    return result
+
+
+def build(root, seed, cal_csv=None, prefill_tps=None, decode_tps=None,
+          rate_label="measured_residual_branch", rate_source=None, out_root=None):
+    if (prefill_tps is None) != (decode_tps is None):
+        raise ValueError("pass both --prefill-tps and --decode-tps together")
     ref = root/"reference3553"
     manifest = read(ref/"run_manifest.json")
     ids = Path("outputs/dec19/ids.csv")
@@ -60,14 +95,38 @@ def build(root, seed):
     holdout = root/"holdout/validation.json"
     if read(holdout)["all"]["n"] != 30:
         raise ValueError("verify holdout first")
-    table = check_calibration(root)
-    frozen, _, _ = load_run(root, "F-frozen")
-    if {r["game"] for r in frozen} != {r["game"] for r in rows[:30]} or len(frozen)!=30:
-        raise ValueError("mismatched calibration panel")
-    profiles = refit_rates(read_csv(root/"clock/profiles.csv"), frozen)
+    if cal_csv is not None:
+        table = load_calibration_csv(cal_csv)
+        cal_origin = dict(cal_csv=str(cal_csv), cal_csv_sha256=digest(cal_csv), cal_rows=len(table))
+    else:
+        table = check_calibration(root)
+        cal_origin = dict(cal_csv=str(root/"clock/update_calibration.csv"), cal_rows=len(table))
+    base_profiles = read_csv(root/"clock/profiles.csv")
+    if prefill_tps is not None:
+        profiles = explicit_rates(base_profiles, prefill_tps, decode_tps, label=rate_label)
+        rate_origin = dict(
+            rate_source=digest(rate_source) if rate_source is not None else rate_label,
+            rate_source_path=str(rate_source) if rate_source is not None else None,
+            rate_label=rate_label,
+            fast_prefill_tps=float(prefill_tps),
+            fast_decode_tps=float(decode_tps),
+            mode="dev_full_reference_cal01_residual_branch_assumed_tiers",
+            holdout_scope="expanded 44-row updates + measured DownProjSTM branch; mid/slow assumed",
+        )
+    else:
+        frozen, _, _ = load_run(root, "F-frozen")
+        if {r["game"] for r in frozen} != {r["game"] for r in rows[:30]} or len(frozen)!=30:
+            raise ValueError("mismatched calibration panel")
+        profiles = refit_rates(base_profiles, frozen)
+        rate_origin = dict(
+            rate_source=digest(root/"F-frozen/episodes.jsonl"),
+            mode="dev_full_reference_refit_assumed_tiers",
+            holdout_scope="bare-base inference and updates, residual-path rates unvalidated",
+        )
     trace, stats = project(rows, ref, table, profiles)
     plan, meta = compile_plan(*get_costs(rows,trace,profiles),seed=seed)
-    out = root/f"train3553_seed{seed}"/"clock"
+    target_root = out_root if out_root is not None else root
+    out = target_root/f"train3553_seed{seed}"/"clock"
     out.mkdir(parents=True,exist_ok=True)
     hashes = {}
     for name, values in dict(train_ids=rows, profiles=profiles, reference=trace,
@@ -79,12 +138,10 @@ def build(root, seed):
             raise ValueError("existing plan differs")
         hashes[name] = digest(temp)
         temp.replace(path)
-    meta.update(mode="dev_full_reference_refit_assumed_tiers", input_hashes=hashes,
-                rate_source=digest(root/"F-frozen/episodes.jsonl"),
-                holdout_scope="bare-base inference and updates, residual-path rates unvalidated",
+    meta.update(input_hashes=hashes,
                 reference_manifest=digest(ref/"run_manifest.json"), holdout=digest(holdout),
                 reference_seed=0, source=digest(__file__), estimator=digest("scripts/holdout.py"),
-                **stats)
+                **cal_origin, **rate_origin, **stats)
     verify(out/"manifest.json",meta)
     print(out, meta["budget_ms"], meta["actual_ref_end_ms"], stats)
 
@@ -93,5 +150,13 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--seed",type=int,required=True)
     p.add_argument("--root",type=Path,default=Path("outputs/dec20"))
+    p.add_argument("--out-root",type=Path,default=None)
+    p.add_argument("--cal-csv",type=Path,default=None)
+    p.add_argument("--prefill-tps",type=float,default=None)
+    p.add_argument("--decode-tps",type=float,default=None)
+    p.add_argument("--rate-label",default="measured_residual_branch")
+    p.add_argument("--rate-source",type=Path,default=None)
     args = p.parse_args()
-    build(args.root,args.seed)
+    build(args.root, args.seed, cal_csv=args.cal_csv, prefill_tps=args.prefill_tps,
+          decode_tps=args.decode_tps, rate_label=args.rate_label,
+          rate_source=args.rate_source, out_root=args.out_root)

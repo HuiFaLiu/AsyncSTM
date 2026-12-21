@@ -116,7 +116,7 @@ def test_fork_accounting(monkeypatch):
 
 def test_holdout_estimator(monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]/"scripts"))
-    from holdout import features, estimate
+    from holdout import estimate, features
     step = dict(prefix=[1,2], generated=[3]*40+[0], action_ids=[3]*40,
                 accepted=True,legal=True,stop="eos")
     x = features(dict(steps=[step],success=True))
@@ -170,3 +170,29 @@ def test_refit_uses_frozen_only(monkeypatch):
     assert rates[0]["decode_tps"] == 30 and rates[1]["prefill_tps"] == 2000
     with pytest.raises(ValueError):
         refit_rates(profiles,[dict(events[0],method="add")])
+
+
+def test_explicit_rates_and_calibration_csv(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]/"scripts"))
+    from compile_reference import explicit_rates, load_calibration_csv
+
+    profiles = [dict(tier="fast"), dict(tier="mid"), dict(tier="slow")]
+    rates = explicit_rates(profiles, 7736.0, 24.0, label="cal01_zero_branch_12")
+    assert [r["decode_tps"] for r in rates] == [24.0, 12.0, 6.0]
+    assert rates[0]["origin"] == "cal01_zero_branch_12"
+    assert rates[1]["origin"] == "assumed_from_cal01_zero_branch_12"
+    with pytest.raises(ValueError):
+        explicit_rates(profiles, -1.0, 24.0)
+
+    csv_path = tmp_path/"cal.csv"
+    schedule.dump_csv(csv_path, [
+        dict(game="g1", replay_tokens=10, targets=2, blocks=1, update_ms=5.5),
+    ])
+    assert len(load_calibration_csv(csv_path)) == 1
+    bad_path = tmp_path/"bad.csv"
+    schedule.dump_csv(bad_path, [
+        dict(game="g1", replay_tokens=10, targets=2, blocks=1, update_ms=5.5),
+        dict(game="g1", replay_tokens=12, targets=3, blocks=1, update_ms=6.5),
+    ])
+    with pytest.raises(ValueError, match="duplicate"):
+        load_calibration_csv(bad_path)
