@@ -52,5 +52,6 @@ python3 scripts/handoff.py release EXAMPLE-01 --owner agy-1220-ab12 --note '已�
 | `docs/research_progress.md` | 追加日期、负责人、改动、证据、限制和研究决策 |
 | `docs/experiment_log.md` | 每次实质验证或实验追加可复现记录，含失败和恢复 |
 | `docs/active_runs.json` | 启动或恢复长任务时更新，结束核验后把结论移入日志并移出登记 |
+| `docs/experiment_list.md` | 每次启动实验、阶段结束核验或调整规划时同步更新，对外汇报优先用中文通俗名（代号放括号内） |
 
 最后检查 Git 状态，释放已交接任务，报告分支及提交、测试、未完成事项和下一步。若只回答问题，无需为了留痕改动文件。
