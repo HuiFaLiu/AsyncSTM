@@ -1,18 +1,16 @@
 # AsyncSTM 全局进度
 
-2026-12-23 北京时间 · 阶段为 `RUN-01` 精简时钟批次已干净止损留档、**`REAL-SIM-01` 完整真实异步离散事件仿真（纯 STM，17 场景真实 7B token 轨迹回放 + 4 张汇报图）已完成**、GPU 0 空闲待命 · 主分支 `codex/asyncstm-handoff`
+2026-12-23 北京时间 · 阶段为 **`LIVE-REALSIM-01`（纯 STM 完整实现 + 完整真实异步 `K=10` 500 题四方法 GPU 实跑 + `dev_seen_48` 冻结评测）已在空闲 GPU 0 后台启动** · 主分支 `codex/asyncstm-handoff`
 
-当前只研究短期决策经验（STM）的参数化与异步共享。各端从同一冻结底座和零 STM 出发，正式在线流使用全部 3,553 道训练题；不研究长期记忆、不划示范池、不加载 LoRA 专家、不做专家路由或端侧 $Q_L$ 保护投影（`docs/2026-12-18.md` 已标注禁止使用长期记忆，仅参考其中异步部署参数）。
+当前只研究短期决策经验（STM）的参数化与异步共享。各端从同一冻结底座和零 STM 出发；不研究长期记忆、不划示范池、不加载 LoRA 专家、不做专家路由、端侧 $Q_L$ 保护投影或失败惩罚（`docs/2026-12-18.md` 仅参考其异步部署参数）。
 
-已完成真实 7B 五端 30 题开发闭环、全部 3,553 题冻结参考采集与审计（成功 1,224/3,553）、`DEV-01` 工具合入、`CAL-01` 44 行零外推标定、`CLOCK-02` 排程、`VIZ-01` 时间轴工具（含真实 `τ=14` 调度自证切片）、`RUN-01` 中已完成审计的 `F-add` 3,553 题（`F-frozen` 保留 762 份断点文件，`F-local` 未启动），以及 `REAL-SIM-01` 完整真实异步 17 场景回放仿真与汇报图表。新引擎下的真实 GPU 在线权重更新对照、纯 STM 完整聚合（门控 $\mathcal{V}_k$ / 漂移校准 / `CAPA_OverlapCap`）、正式未见集评测及中慢档真机实测尚未完成。
+已完成 30 题开发闭环、3,553 题冻结参考与审计、`DEV-01` 工具、`CAL-01` 标定、`CLOCK-02` 排程、`VIZ-01` 时间轴工具（含真实 `τ=14` 自证切片）、已止损留档的 `RUN-01` 精简批次（`F-add` 3,553/3,553 审计通过、`F-frozen` 保留 762 份断点文件）、`REAL-SIM-01` 17 场景时序回放与 4 张汇报图，以及 `LIVE-REALSIM-01` 的 15 题 GPU 0 冒烟验证（`exit=0`、`base_after` 不变、抓到 `rank=24` 下 `Heat`/`Clean` 重叠度 `88%–90%` 的真实现象）。
 
 | 顺序 | 工作 | 状态与进入下一步的条件 |
 |---|---|---|
-| REF-01 / REF-CHECK | 全部 3,553 题冻结参考与审计 | 已完成并通过审计（`exit=0`，12 项清单指纹吻合） |
-| DEV-01 | 扩大验证方案与离线工具 | 已合入 `codex/asyncstm-handoff @ 9c76c22`（独立 `valid_seen` 48/128 题面板已锁定） |
-| CLOCK-01 / CAL-01 / CLOCK-02 | 全量排程与标定补齐 | 已重编 `outputs/dec21/train3553_seed0/clock`（`outside_range=0/1,224`，`B=17,710,051 ms`） |
-| VIZ-01 | 参数上传时间轴与调度自证图 | 已提交 `scripts/plot_upload_timeline.py`（`9418822`），已出 `dec20` 与 `dec22` 时间轴及 `scheduler_verify_slice_v1475.png` |
-| RUN-01（精简时钟批次） | 五端 `seed 0` 在线对照（`1:2:4`/无网络） | **已干净止损留档（`exit=0`，零后台服务）**：`F-add` 3,553/3,553 审计通过（`1,644/3,553`，`Pick2` 退步 `96→71`）；`F-frozen` 留存 762 份断点文件；`F-local` 未启动 |
-| REAL-SIM-01（纯 STM 时序回放） | 对齐真实异步部署参数的 17 场景仿真 | **已完成并通过核验**（`59 passed`、`ruff` 0 告警、4 张汇报图 `docs/figures/realsim_01..04.png`）；仅作离散事件时序回放，未重跑 GPU 在线权重更新 |
+| REF-01 / DEV-01 / CAL-01 / VIZ-01 | 冻结参考、面板、标定与时间轴 | 均已完成（详见 `docs/experiment_list.md`） |
+| RUN-01（精简时钟批次） | 五端 `seed 0`（`1:2:4`/无网络） | 已干净止损留档（`F-add` 3,553 审计通过；`F-frozen` 762 封存；`F-local` 未启） |
+| REAL-SIM-01（纯 STM 时序回放） | 17 场景真实 7B token 回放与 4 张图 | 已完成并通过核验（`docs/figures/realsim_01..04.png`） |
+| **LIVE-REALSIM-01（GPU 实跑）** | **`K=10` 500 题 `add → asyncstm → local → frozen` + `dev_seen_48`** | **GPU 0 后台运行中**（`asyncstm-live-realsim-500.service`，实时状态查 `handoff.py`）；`valid_unseen` 继续封存 |
 
 本页记录里程碑。实时状态用 `python3 scripts/handoff.py` 查询，操作与恢复详见服务器主工作树 `docs/next_steps.md`。离线副本不能确认 GPU 空闲或任务结束。
