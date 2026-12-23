@@ -17,7 +17,7 @@ from async_stm.client.action_stm import decode, norm
 
 from .server import fingerprint
 
-SUPPORTED_METHODS = ("frozen", "local", "add", "stale", "asyncstm")
+SUPPORTED_METHODS = ("frozen", "local", "add", "stale", "asyncstm", "matched")
 
 
 def _safe_svd_lowrank(matrix, q, niter=3):
@@ -283,7 +283,7 @@ class FullSTMServer:
             diag["multiplier"] = alpha
             diag["decay"] = decay
         else:
-            # Pure-STM Module 2 + Module 3 ("asyncstm")
+            # Pure-STM Module 2 + Module 3 ("asyncstm") or norm-matched scalar ("matched")
             gate = (event.get("train") or {}).get("gate") or {}
             v_k = float(gate.get("v_k", 1.0))
             v_clip = min(1.0, max(0.0, v_k))
@@ -310,7 +310,7 @@ class FullSTMServer:
                             coeff = float(torch.sum(dw_tilde[k] * dg).item()) / (dg_norm_sq + 1e-8)
                             dw_tilde[k].sub_(dg, alpha=zeta * coeff)
                             drift_ratios.append(zeta * abs(coeff))
-                            diag["drift_removed"] = True
+                            diag["drift_removed"] = mode == "asyncstm"
                     diag["zeta"] = zeta
                     diag["drift_coeff_mean"] = (
                         sum(drift_ratios) / len(drift_ratios) if drift_ratios else 0.0
@@ -354,7 +354,7 @@ class FullSTMServer:
 
             rho_couple = ((0.1 + c_eff[layers[0]]) * (0.1 + c_eff[layers[1]])) ** 0.5 / 1.1
             s_sub_map = (event.get("train") or {}).get("s_sub") or {}
-            state, new_q, new_s, para_norms, perp_norms, hist_rank = {}, {}, {}, {}, {}, {}
+            cand_state, new_q, new_s, para_norms, perp_norms, hist_rank = {}, {}, {}, {}, {}, {}
 
             for k in layers:
                 wp_new = capa_overlap_merge_capped(
@@ -364,7 +364,7 @@ class FullSTMServer:
                     max_para_norm=self.max_para_norm,
                     eps=eps,
                 )
-                state[k] = (
+                cand_state[k] = (
                     w_perp[k]
                     + wp_new
                     + (self.eta_perp * rho_couple * weight_k) * dw_perp[k]
@@ -390,7 +390,20 @@ class FullSTMServer:
                 new_s[k] = s_next.contiguous().cpu()
                 hist_rank[str(k)] = int(s_next.numel())
 
-            step = {k: state[k] - before[k] for k in layers}
+            cand_step = {k: cand_state[k] - before[k] for k in layers}
+            if mode == "matched":
+                target_norm = norm(cand_step.values())
+                matched_scale = target_norm / size
+                step = {k: d[k] * matched_scale for k in layers}
+                state = {k: before[k] + step[k] for k in layers}
+                mult = float(matched_scale)
+                diag["matched_scalar"] = mult
+                diag["target_asyncstm_norm"] = float(target_norm)
+            else:
+                step = cand_step
+                state = cand_state
+                mult = self.eta_perp * rho_couple * weight_k
+
             self.subspaces[slot] = (new_q, new_s)
             net_diff = _compress_diff(step, rank=self.r_hist)
             self.history_diffs[version] = net_diff
@@ -403,7 +416,7 @@ class FullSTMServer:
                 para_norm=para_norms,
                 perp_norm=perp_norms,
                 history_rank=hist_rank,
-                multiplier=self.eta_perp * rho_couple * weight_k,
+                multiplier=mult,
             )
 
         sn = norm(state.values())

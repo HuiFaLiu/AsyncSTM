@@ -130,6 +130,55 @@ def test_live_realistic_offline_causality_and_no_future_reads():
             assert x["finish_ms"] <= y["launch_ms"]
 
 
+def test_matched_matches_asyncstm_step_norm_with_pure_scalar_direction():
+    from async_stm.client.action_stm import decode
+
+    zero = _zero_state()
+    s_stm = full_stm.FullSTMServer("asyncstm", zero, h_buf=8, r_hist=8)
+    s_mat = full_stm.FullSTMServer("matched", zero, h_buf=8, r_hist=8)
+
+    # First commit from cold start -> both reach identical state & Q_G.
+    dw0 = _make_delta(100, scale=0.03)
+    pkt0, ss0 = full_stm.pack_with_basis(dw0, seed=0, rank=8, r_sub=4)
+    ev0 = dict(
+        packet_id="A1-1", agent=1, base=0, finish_ms=10,
+        train=dict(gate=dict(v_k=0.8), s_sub=ss0),
+    )
+    d_stm0 = s_stm.commit(1, ev0, pkt0, 10)
+    d_mat0 = s_mat.commit(1, ev0, pkt0, 10)
+    assert d_mat0["step_norm"] == pytest.approx(d_stm0["step_norm"], rel=1e-5)
+
+    # Second commit with tau=1 and opposing component -> directional step diverges, norms match!
+    dw1 = {k: -0.6 * dw0[k] + _make_delta(200, scale=0.02)[k] for k in (26, 27)}
+    pkt1, ss1 = full_stm.pack_with_basis(dw1, seed=1, rank=8, r_sub=4)
+    ev1 = dict(
+        packet_id="A2-1", agent=2, base=0, finish_ms=20,
+        train=dict(gate=dict(v_k=0.5), s_sub=ss1),
+    )
+    _, _, before_stm = s_stm.read(1)
+    _, _, before_mat = s_mat.read(1)
+    d_stm1 = s_stm.commit(1, ev1, pkt1, 20)
+    d_mat1 = s_mat.commit(1, ev1, pkt1, 20)
+    assert d_mat1["step_norm"] == pytest.approx(d_stm1["step_norm"], rel=1e-5)
+    assert d_stm1["drift_removed"] is True
+    assert d_mat1["drift_removed"] is False
+
+    raw = decode(pkt1, torch.device("cpu"))
+    _, _, after_stm = s_stm.read(1)
+    _, _, after_mat = s_mat.read(1)
+    step_stm = torch.cat([(after_stm[k] - before_stm[k]).flatten() for k in (26, 27)])
+    step_mat = torch.cat([(after_mat[k] - before_mat[k]).flatten() for k in (26, 27)])
+    raw_vec = torch.cat([raw[k].flatten() for k in (26, 27)])
+    cos_mat = torch.nn.functional.cosine_similarity(
+        step_mat.unsqueeze(0), raw_vec.unsqueeze(0)
+    ).item()
+    cos_stm = torch.nn.functional.cosine_similarity(
+        step_stm.unsqueeze(0), raw_vec.unsqueeze(0)
+    ).item()
+    assert cos_mat > 0.99999
+    assert cos_stm < 0.99
+
+
 def test_eval_script_blocks_valid_unseen():
     import sys
 

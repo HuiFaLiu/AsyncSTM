@@ -1,7 +1,7 @@
 """Live GPU runner for full realistic async FL-Agent experiments (pure STM, NO LTM/LoRA/Q_L).
 
 Supports:
-- Methods: frozen, local, add, stale, asyncstm (pure STM Module 1 gate + Module 2/3)
+- Methods: frozen, local, add, stale, asyncstm, matched (pure STM Module 1 gate + Module 2/3)
 - Realistic K=10 (40:40:20, 1:2.6:9.3), Dirichlet Non-IID, 100/20/5 Mbps + jitter, 20% offline
   windows (3.5-7 min), per-step env latency, runtime jitter, idle gaps, LCP KV-Cache billing,
   and real GPU-measured 2-step AGN-TTT + rank-16 SVD packing.
@@ -120,7 +120,7 @@ def train_live_packet(
     stats["norm_after_cap"] = capped_norm
     stats["capped"] = bool(was_capped)
 
-    if method == "asyncstm":
+    if method in ("asyncstm", "matched"):
         gate = full_stm.overlap_and_value(
             delta, q_g=q_g, eta_norm=eta_norm, s_qual=1.0, tau_gate=tau_gate
         )
